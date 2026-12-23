@@ -22,9 +22,9 @@ export class UserRepository {
     return this.repository.findOne({ where: { email } });
   }
 
-  // La contraseña llega en claro y se hashea dentro de save(): ningun
-  // repositorio debe recibir ni persistir una contraseña sin hashear.
-  create(
+  // Las contraseñas recibidas en create siempre son texto claro, incluso
+  // si tienen apariencia de hash bcrypt. No confiar en el prefijo.
+  async create(
     email: string,
     password: string,
     tenantId: string,
@@ -32,13 +32,13 @@ export class UserRepository {
   ): Promise<User> {
     const user = this.repository.create({
       email,
-      passwordHash: password,
+      passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS),
       role,
       status: "ACTIVE",
       tenantId
     });
 
-    return this.save(user);
+    return this.repository.save(user);
   }
 
   async save(user: User): Promise<User> {

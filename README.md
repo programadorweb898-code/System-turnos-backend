@@ -43,12 +43,38 @@ decoradores que TypeORM necesita para mapear las entidades.
 están aplicadas responde 200 y el primer login falla con
 `relation "users" does not exist`.
 
-## Alta del primer negocio
+## Registro público de negocios
 
-El sistema no tiene registro público: sin un negocio y un usuario administrador
-no existe ningún login posible. El comando `bootstrap:admin` los crea juntos en
-una misma transacción, de modo que un fallo al hashear la contraseña no deja un
-negocio huérfano.
+`POST /api/v1/auth/register` crea el negocio y su administrador en una única
+transacción, con el negocio en estado `draft`. No requiere sitio web ni token.
+Ejemplo de entrada:
+
+```json
+{
+  "businessName": "Barbería de ejemplo",
+  "email": "admin@example.com",
+  "password": "una-clave-segura",
+  "timezone": "America/Argentina/Buenos_Aires"
+}
+```
+
+El campo opcional `slug` admite letras minúsculas, números y guiones; si no
+se envía se genera un identificador a partir del nombre y un sufijo aleatorio.
+La respuesta `201` contiene `business: { id, name, slug, timezone, status }`
+y `user: { id, email, tenantId, role }`, sin contraseña ni hash. Después el
+administrador inicia sesión en `POST /api/v1/auth/login`.
+
+Devuelve `400 INVALID_REQUEST` para datos inválidos o campos desconocidos,
+`409 REGISTRATION_CONFLICT` para email/slug duplicados y `429 RATE_LIMIT_EXCEEDED`
+al superar cinco intentos de registro por IP en quince minutos. No confía en
+roles ni tenant IDs suministrados por el solicitante. La verificación de email
+para activar WhatsApp queda pendiente de la etapa del canal; este registro no
+envía correos ni activa un negocio.
+
+## Alta mediante la CLI (bootstrap)
+
+El comando `bootstrap:admin` conserva el alta manual de negocio y administrador,
+con la misma transacción que el registro público.
 
 ```bash
 npm run build          # el comando corre sobre dist/
