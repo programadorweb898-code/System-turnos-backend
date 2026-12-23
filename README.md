@@ -181,3 +181,22 @@ habilita WhatsApp ni envía mensajes.
   con `status,code,message` seguros; fallas inesperadas devuelven 503 sin
   detalles sensibles. Las pruebas ejecutan operaciones ficticias únicamente
   en PostgreSQL aislado, sin proveedor de IA o mensajería.
+
+## Recepcionista conversacional (P4, simulador)
+
+La ruta POST /api/v1/admin/receptionist/simulate está deshabilitada por defecto y no existe en producción. Para experimentar localmente con un negocio ficticio publicado y una base aislada, aplicar las migraciones de pruebas y activar explícitamente `RECEPTIONIST_SIMULATION_ENABLED=true`. Requiere JWT administrativo; el tenant se deriva del usuario autenticado. El remitente sintético y su teléfono de prueba se fijan en la conversación; no se envía ningún mensaje real.
+
+```json
+{
+  "customerRef": "cliente-prueba",
+  "phone": "+5491100000000",
+  "messageId": "99fce492-9d08-41cc-bbfa-fafe5f706da7",
+  "input": { "kind": "text", "text": "¿Tenés turno para corte mañana?" }
+}
+```
+
+Para simular entrada de voz usar `{"kind":"audio_transcript","text":"confirmo","confidence":0.95}`; el audio real y la transcripción/síntesis del canal se integrarán en P5. La respuesta contiene texto y audioText idénticos. La conversación crea una propuesta concreta, pero ninguna operación se ejecuta hasta un nuevo evento que confirme inequívocamente. Confirmaciones ambiguas u audio con confianza insuficiente no modifican la agenda. Los límites y horarios se validan en el Booking Engine; los turnos propios se autorizan por identidad de canal, nunca por coincidencia del teléfono. Los eventos reintentados con el mismo ID no duplican cambios.
+
+La interpretación real se habilita mediante variables de servidor `RECEPTIONIST_AI_PROVIDER=openai-compatible`, `RECEPTIONIST_AI_BASE_URL` (HTTPS), `RECEPTIONIST_AI_MODEL` y `RECEPTIONIST_AI_API_KEY`. Sin proveedor habilitado devuelve 503; no hay llamadas a proveedores por defecto. Las pruebas inyectan un intérprete determinístico sin gastar créditos. No confundir estas pruebas con una conversación de WhatsApp real.
+
+Prueba integrada `src/modules/receptionist/receptionist.combined.integration.test.ts`: HTTP real con motor y PostgreSQL aislados, cliente simulado, confirmación de texto/audio, repetición de evento, disputa del mismo horario, aislamiento, reprogramación y cancelación. Ejecutar con el flujo estándar de CI y una DB local de prueba migrada. No ejecutar contra datos productivos.
