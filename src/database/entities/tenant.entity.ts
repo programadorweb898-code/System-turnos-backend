@@ -26,6 +26,9 @@ export class Tenant {
   @Column({ name: "minimum_booking_notice_hours", type: "integer", default: 0 })
   minimumBookingNoticeHours!: number;
 
+  @Column({ name: "appointment_interval_minutes", type: "integer", default: 15 })
+  appointmentIntervalMinutes!: number;
+
   @Column({ length: 20, default: "draft" })
   status!: "draft" | "published" | "unpublished";
 

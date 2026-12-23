@@ -18,7 +18,8 @@ const toTenantResponse = (tenant: Tenant) => ({
   timezone: tenant.timezone,
   status: tenant.status,
   maxDailyAppointments: tenant.maxDailyAppointments,
-  minimumBookingNoticeHours: tenant.minimumBookingNoticeHours
+  minimumBookingNoticeHours: tenant.minimumBookingNoticeHours,
+  appointmentIntervalMinutes: tenant.appointmentIntervalMinutes
 });
 
 export class TenantController {

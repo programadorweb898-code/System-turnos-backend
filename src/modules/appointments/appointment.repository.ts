@@ -8,6 +8,9 @@ import { ProfessionalService } from "../../database/entities/professional-servic
 import { Service } from "../../database/entities/service.entity.js";
 import { Tenant } from "../../database/entities/tenant.entity.js";
 
+import { isWithinBusinessHours } from "./appointment.time.js";
+
+export class AppointmentScheduleChangedError extends Error {}
 export class AppointmentDailyLimitError extends Error {}
 export class AppointmentProfessionalBlockedError extends Error {}
 export class AppointmentTenantBlockedError extends Error {}
@@ -102,12 +105,23 @@ export class AppointmentRepository {
         "booking-and-blocked-time:" + input.tenantId
       ]);
 
+      // Revalidar la grilla dentro del mismo lock que la actualización del
+      // tenant: una propuesta confirmada con reglas antiguas debe rechazarse.
+      const tenant = await manager.getRepository(Tenant).findOneBy({ id: input.tenantId });
+      const businessHours = await manager.getRepository(BusinessHour).findBy({ tenantId: input.tenantId });
+      if (!tenant || tenant.status !== "published" ||
+          !isWithinBusinessHours(input.startAt, input.endAt, businessHours,
+            tenant.timezone, tenant.appointmentIntervalMinutes) ||
+          input.startAt.getTime() < Date.now() + tenant.minimumBookingNoticeHours * 3_600_000) {
+        throw new AppointmentScheduleChangedError("El horario ya no coincide con las reglas actuales del negocio.");
+      }
+
       await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-        this.getDailyLimitLockKey(input.tenantId, input.startAt, input.timezone)
+        this.getDailyLimitLockKey(input.tenantId, input.startAt, tenant.timezone)
       ]);
 
-      const dailyAppointments = await this.countAppointmentsForLocalDate(manager, input.tenantId, input.startAt, input.timezone);
-      if (dailyAppointments >= input.maxDailyAppointments) {
+      const dailyAppointments = await this.countAppointmentsForLocalDate(manager, input.tenantId, input.startAt, tenant.timezone);
+      if (dailyAppointments >= tenant.maxDailyAppointments) {
         throw new AppointmentDailyLimitError("El negocio alcanzó el límite diario de turnos.");
       }
 

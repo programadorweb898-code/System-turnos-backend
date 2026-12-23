@@ -47,6 +47,11 @@ export const updateTenantFieldsSchema = z.object({
     .number()
     .int("La cantidad máxima diaria debe ser un número entero.")
     .min(0, "La cantidad máxima diaria no puede ser negativa."),
+  appointmentIntervalMinutes: z
+    .number()
+    .int("El intervalo entre inicios de turnos debe ser un número entero.")
+    .min(1, "El intervalo debe ser de al menos un minuto.")
+    .max(1440, "El intervalo no puede superar 1440 minutos."),
   minimumBookingNoticeHours: z
     .number()
     .int("La anticipación mínima en horas debe ser un número entero.")
