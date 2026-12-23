@@ -200,3 +200,54 @@ Para simular entrada de voz usar `{"kind":"audio_transcript","text":"confirmo","
 La interpretación real se habilita mediante variables de servidor `RECEPTIONIST_AI_PROVIDER=openai-compatible`, `RECEPTIONIST_AI_BASE_URL` (HTTPS), `RECEPTIONIST_AI_MODEL` y `RECEPTIONIST_AI_API_KEY`. Sin proveedor habilitado devuelve 503; no hay llamadas a proveedores por defecto. Las pruebas inyectan un intérprete determinístico sin gastar créditos. No confundir estas pruebas con una conversación de WhatsApp real.
 
 Prueba integrada `src/modules/receptionist/receptionist.combined.integration.test.ts`: HTTP real con motor y PostgreSQL aislados, cliente simulado, confirmación de texto/audio, repetición de evento, disputa del mismo horario, aislamiento, reprogramación y cancelación. Ejecutar con el flujo estándar de CI y una DB local de prueba migrada. No ejecutar contra datos productivos.
+
+## WhatsApp Business Cloud API y voz (P5)
+
+**Estado: implementación de desarrollo.** El adaptador usa el canal oficial
+Meta, no WhatsApp Web. Está apagado por defecto y no se monta en producción,
+ni ejecuta el worker allí. No se activó un número, no se hicieron envíos
+reales ni se consumieron créditos para las pruebas.
+
+### Configuración para una prueba futura autorizada
+
+1. Crear/usar una app de Meta Business con WhatsApp Cloud API y un número
+   de prueba. Validar que cada cuenta WABA y número pertenezcan al negocio.
+   No migrar ni desconectar un WhatsApp existente sin revisar elegibilidad
+   para coexistencia. Embedded Signup del propietario se implementará aparte.
+2. En entorno aislado con HTTPS, DB de prueba migrada y motor P4 configurado,
+   establecer `WHATSAPP_ENABLED=true`, `WHATSAPP_VERIFY_TOKEN` (un secreto
+   aleatorio propio, distinto del App Secret), `WHATSAPP_APP_SECRET` y
+   `WHATSAPP_ACCOUNTS_JSON`. Este último es un array **sólo de servidor**:
+   cada elemento contiene `tenantId` (UUID existente), `phoneNumberId`,
+   `wabaId`, `accessToken` (válido para dicho número), `graphVersion`
+   (versión soportada de Graph API) y `verified:true` después de confirmar
+   la titularidad. Una cuenta WABA y un número distintos por negocio P5.
+   No aceptar este JSON ni credenciales desde el cliente/modelo.
+3. En Meta configurar callback HTTPS `/api/v1/webhooks/whatsapp` con el
+   verify token y suscripción a mensajes. GET verifica el desafío; POST
+   autentica HMAC en el **cuerpo original**. Los eventos entran en cola de
+   PostgreSQL antes de responder 200; el worker del servidor procesa luego.
+4. Configurar el intérprete de recepción P4 (`RECEPTIONIST_AI_*`). Para voz
+   opcional, `WHATSAPP_AUDIO_ENABLED=true` y `WHATSAPP_AUDIO_BASE_URL`,
+   `WHATSAPP_AUDIO_API_KEY`, `WHATSAPP_AUDIO_STT_MODEL`,
+   `WHATSAPP_AUDIO_TTS_MODEL`, `WHATSAPP_AUDIO_VOICE` de un proveedor con
+   endpoints compatibles de transcripción y síntesis; URL HTTPS con /v1.
+   No se presume ninguna suscripción ni modelo gratuito. La compatibilidad
+   contractual de proveedor real debe probarse antes de activar.
+5. Enviar desde el cliente de prueba (sólo después de autorizar) una
+   consulta de horarios, elegir una opción, confirmar por texto y revisar
+   agenda. Para voz, repetir con nota Ogg Opus mono. No se guardan binarios
+   locales; límites de 5 MiB, 120 s. La voz se transcribe sin confianza
+   calibrada cuando el proveedor no la devuelve: permite consultas y
+   propuestas, pero la confirmación debe ser por texto. Si voz falla,
+   la respuesta escrita sigue disponible y no se revierte un turno válido.
+
+El envío es sólo respuesta a mensajes entrantes, dentro de la ventana de
+atención; no incluye mensajes masivos, recordatorios, campañas, plantillas o
+llamadas telefónicas. No se garantiza entrega exactamente una vez tras un
+fallo remoto ambiguo. El estado incierto queda registrado, no se reenvía a
+ciegas. No imprimir payloads, tokens, audio ni errores crudos en los logs.
+
+Referencias oficiales: [Meta WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview),
+[Meta Webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started),
+[Meta Media](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media).

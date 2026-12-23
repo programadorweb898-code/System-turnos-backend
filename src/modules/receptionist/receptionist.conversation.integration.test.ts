@@ -160,6 +160,18 @@ describe("Recepcionista simulado HTTP / PostgreSQL",()=>{
   const cancel=await msg(a,customer,"cancel","audio_transcript",.96);expect(cancel.body.pending.action.kind).toBe("cancel");
   const cancelled=await msg(a,customer,"sí, confirmo");expect(cancelled.body.appointment.status).toBe("CANCELLED");
  });
+ it("audio sin confianza permite consultar y proponer, pero exige confirmación escrita",async()=>{
+  const voiceOwner=await owner("Barbería A");
+  const customer="unscored";const before=domain.calls;
+  expect((await msg(voiceOwner,customer,"services","audio_transcript")).body.text).toContain("Corte A");
+  const offer=await msg(voiceOwner,customer,"hours","audio_transcript");expect(offer.body.text).toContain("Horarios disponibles");
+  const proposal=await msg(voiceOwner,customer,"Ana quiero reservar","audio_transcript");expect(proposal.body.pending.action.kind).toBe("book");
+  expect(proposal.body.text).toContain("Confirmá por texto");
+  expect(domain.calls).toBe(before);
+  const unscored=await msg(voiceOwner,customer,"confirmo","audio_transcript");expect(unscored.body.pending.operationId).toBe(proposal.body.pending.operationId);
+  expect(unscored.body.text).toContain("escribí «confirmo» por texto");expect(domain.calls).toBe(before);
+  const confirmed=await msg(voiceOwner,customer,"confirmo");expect(confirmed.status).toBe(200);expect(confirmed.body.appointment?.status).toBe("CONFIRMED");expect(domain.calls).toBe(before+1);
+ });
  it("recupera el mismo mensaje tras commit o fallo de log y bloquea otros eventos",async()=>{
   const recoveryOwner=await owner("Barbería A");
   for(const [index,failLog] of [false,true].entries()){

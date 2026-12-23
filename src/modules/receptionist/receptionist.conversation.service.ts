@@ -101,7 +101,21 @@ export class ReceptionistConversationService{
     const verb=p.action.kind==="book"?(appointment.status==="CONFIRMED"?"Turno reservado":"Turno pendiente"):p.action.kind==="cancel"?"Turno cancelado":"Turno reprogramado";
     return await this.save(claim,input,{text:verb+": "+(p.serviceName??"Turno")+" — "+localTime(appointment.startAt,p.timezone)+" a "+localTime(appointment.endAt,p.timezone)+".",appointment,pending:null,lastOffer:null});
    }
-   if(!isCertain(input))return await this.save(claim,input,{text:"No entendí con suficiente claridad la nota de voz. Repetí el pedido o escribilo; no se modificó ningún turno.",pending:null,lastOffer:null});
+   // Algunos proveedores STT no devuelven confianza calibrada. Su texto
+   // permite consultar/proponer, pero jamás autoriza una mutación. No
+   // fabricamos confianza ni interpretamos una confirmación con el LLM.
+   const unscoredAudio=input.kind==="audio_transcript"&&input.confidence===undefined;
+   if(!isCertain(input)&&!unscoredAudio)return await this.save(claim,input,{text:"No entendí con suficiente claridad la nota de voz. Repetí el pedido o escribilo; no se modificó ningún turno.",pending:null,lastOffer:null});
+   if(unscoredAudio){
+    const asText={kind:"text" as const,text:input.text};
+    if(isNegative(asText))return await this.save(claim,input,{text:"De acuerdo, dejé sin efecto la propuesta. No se modificó ningún turno.",pending:null,lastOffer:null});
+    if(isAffirmative(asText)){
+     const previous=claim.previousPending;
+     if(!previous)return await this.save(claim,input,{text:"No hay ninguna propuesta pendiente para confirmar. Primero consultemos el servicio o el turno que querés gestionar.",pending:null,lastOffer:null});
+     const text=previous.confirmationText+" Para confirmar esta propuesta, escribí «confirmo» por texto. Todavía no se modificó ningún turno.";
+     return await this.save(claim,input,{text,pending:previous,lastOffer:claim.lastOffer});
+    }
+   }
    if(isNegative(input))return await this.save(claim,input,{text:"De acuerdo, dejé sin efecto la propuesta. No se modificó ningún turno.",pending:null,lastOffer:null});
    if(isAffirmative(input))return await this.save(claim,input,{text:"No hay ninguna propuesta pendiente para confirmar. Primero consultemos el servicio o el turno que querés gestionar.",pending:null,lastOffer:null});
    let reply:Reply;
@@ -126,6 +140,10 @@ export class ReceptionistConversationService{
      return await this.store.finish(claim,{status:503,body:body(error)},null,null,this.history(claim,input,error.message));
     }
     throw error;
+   }
+   if(unscoredAudio&&reply.pending){
+    reply.text+=" Confirmá por texto; la nota de voz no tiene confianza de transcripción verificada.";
+    reply.pending={...reply.pending,confirmationText:reply.text};
    }
    return await this.save(claim,input,reply);
   }catch(e){
