@@ -2,12 +2,14 @@ import { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import { Server } from "node:http";
 import bcrypt from "bcryptjs";
+import { env } from "../../config/env.js";
 import { AppDataSource } from "../../database/data-source.js";
 import { createApp } from "../../app.js";
 
 describe("POST /api/v1/auth/register (PostgreSQL)", () => {
   const prefix = `registro-prueba-${randomUUID().slice(0, 8)}`;
   const password = "registro-prueba-seguro";
+  const originalJwtSecret = env.jwtSecret;
   let server: Server;
   let baseUrl: string;
 
@@ -32,6 +34,8 @@ describe("POST /api/v1/auth/register (PostgreSQL)", () => {
     // Las migraciones ya se aplican antes de Jest; no reimportar módulos
     // ESM de dist desde distintos entornos de prueba.
     AppDataSource.setOptions({ migrations: [] });
+    // Fixture local de esta suite; CI no necesita configurar un secreto.
+    env.jwtSecret = "secreto-exclusivo-pruebas-registro-no-produccion";
     await AppDataSource.initialize();
     server = createApp().listen(0);
     await new Promise<void>(resolve => server.once("listening", resolve));
@@ -40,6 +44,7 @@ describe("POST /api/v1/auth/register (PostgreSQL)", () => {
   });
 
   afterAll(async () => {
+    env.jwtSecret = originalJwtSecret;
     if (server) {
       server.closeAllConnections();
       await new Promise<void>(resolve => server.close(() => resolve()));
