@@ -19,7 +19,8 @@ const toTenantResponse = (tenant: Tenant) => ({
   status: tenant.status,
   maxDailyAppointments: tenant.maxDailyAppointments,
   minimumBookingNoticeHours: tenant.minimumBookingNoticeHours,
-  appointmentIntervalMinutes: tenant.appointmentIntervalMinutes
+  appointmentIntervalMinutes: tenant.appointmentIntervalMinutes,
+  ...(tenant.onboardingProfile ? { onboardingProfile: tenant.onboardingProfile } : {})
 });
 
 export class TenantController {

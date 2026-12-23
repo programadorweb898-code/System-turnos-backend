@@ -11,7 +11,10 @@ import { createPublicRouter } from "./modules/public/public.routes.js";
 import { createAvailabilityRouter } from "./modules/availability/availability.routes.js";
 import { createAppointmentManagementRouter } from "./modules/appointments/appointment.management.routes.js";
 
-export const createApp = () => {
+import { createOnboardingRouter } from "./modules/onboarding/onboarding.routes.js";
+import { OnboardingModelProvider } from "./modules/onboarding/onboarding.provider.js";
+
+export const createApp = (options: { onboardingProvider?: OnboardingModelProvider } = {}) => {
   const app = express();
 
   // Detras de un proxy inverso sin esto, req.ip devuelve la IP del proxy y el
@@ -54,6 +57,7 @@ export const createApp = () => {
   app.use("/api/v1/admin", createTenantRouter());
   app.use("/api/v1/admin", createUserRouter());
   app.use("/api/v1/admin", createAppointmentManagementRouter());
+  app.use("/api/v1/admin/onboarding", createOnboardingRouter(options.onboardingProvider));
   app.use("/api/v1/admin/configuration", createConfigurationRouter());
   app.use("/api/v1/admin/website-integrations", createWebsiteIntegrationRouter());
   app.use("/api/v1/public", createPublicRouter());

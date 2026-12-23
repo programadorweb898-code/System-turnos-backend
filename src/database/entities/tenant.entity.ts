@@ -29,6 +29,9 @@ export class Tenant {
   @Column({ name: "appointment_interval_minutes", type: "integer", default: 15 })
   appointmentIntervalMinutes!: number;
 
+  @Column({ name: "onboarding_profile", type: "jsonb", nullable: true })
+  onboardingProfile!: Record<string, unknown> | null;
+
   @Column({ length: 20, default: "draft" })
   status!: "draft" | "published" | "unpublished";
 
