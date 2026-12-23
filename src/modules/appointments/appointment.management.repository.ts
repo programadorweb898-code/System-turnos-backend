@@ -13,6 +13,11 @@ export class ManagedAppointmentNotFoundError extends Error {}
 export class ManagedAppointmentStateError extends Error {}
 export class ManagedAppointmentUnavailableError extends Error {}
 
+export type AppointmentChangeActor = string | {
+  channel: "simulator" | "whatsapp";
+  customerKey: string;
+};
+
 export interface AppointmentListQuery {
   from: Date;
   to: Date;
@@ -27,10 +32,13 @@ export interface AppointmentListResult {
 }
 
 export class AppointmentManagementRepository {
-  constructor(private readonly dataSource: DataSource = AppDataSource) {}
+  constructor(
+    private readonly dataSource: DataSource = AppDataSource,
+    private readonly manager: EntityManager = dataSource.manager
+  ) {}
 
   async list(tenantId: string, query: AppointmentListQuery): Promise<AppointmentListResult> {
-    const builder = this.dataSource.getRepository(Appointment)
+    const builder = this.manager.getRepository(Appointment)
       .createQueryBuilder("appointment")
       .where("appointment.tenant_id = :tenantId", { tenantId })
       .andWhere("appointment.start_at >= :from", { from: query.from })
@@ -53,10 +61,10 @@ export class AppointmentManagementRepository {
   async cancel(
     tenantId: string,
     appointmentId: string,
-    actorUserId: string,
+    actor: AppointmentChangeActor,
     reason: string | null
   ): Promise<Appointment> {
-    return this.dataSource.transaction(async (manager) => {
+    return this.manager.transaction(async (manager) => {
       await this.lockTenant(manager, tenantId);
       const appointment = await this.findForUpdate(manager, tenantId, appointmentId);
 
@@ -66,7 +74,7 @@ export class AppointmentManagementRepository {
       const before = this.snapshot(appointment);
       appointment.status = "CANCELLED";
       const updated = await manager.getRepository(Appointment).save(appointment);
-      await this.recordChange(manager, tenantId, updated.id, actorUserId, "CANCELLED", reason, before, updated);
+      await this.recordChange(manager, tenantId, updated.id, actor, "CANCELLED", reason, before, updated);
       return updated;
     });
   }
@@ -74,12 +82,12 @@ export class AppointmentManagementRepository {
   async reschedule(
     tenantId: string,
     appointmentId: string,
-    actorUserId: string,
+    actor: AppointmentChangeActor,
     startAt: Date,
     requestedProfessionalId?: string
   ): Promise<Appointment> {
     try {
-      return await this.dataSource.transaction(async (manager) => {
+      return await this.manager.transaction(async (manager) => {
         await this.lockTenant(manager, tenantId);
         const appointment = await this.findForUpdate(manager, tenantId, appointmentId);
         this.requireFutureActiveAppointment(appointment);
@@ -143,7 +151,7 @@ export class AppointmentManagementRepository {
         appointment.endAt = endAt;
         appointment.professionalId = professionalId;
         const updated = await manager.getRepository(Appointment).save(appointment);
-        await this.recordChange(manager, tenantId, updated.id, actorUserId, "RESCHEDULED", null, before, updated);
+        await this.recordChange(manager, tenantId, updated.id, actor, "RESCHEDULED", null, before, updated);
         return updated;
       });
     } catch (error) {
@@ -196,7 +204,7 @@ export class AppointmentManagementRepository {
     manager: EntityManager,
     tenantId: string,
     appointmentId: string,
-    actorUserId: string,
+    actor: AppointmentChangeActor,
     action: "CANCELLED" | "RESCHEDULED",
     reason: string | null,
     before: ReturnType<AppointmentManagementRepository["snapshot"]>,
@@ -204,12 +212,14 @@ export class AppointmentManagementRepository {
   ): Promise<void> {
     await manager.query(
       `INSERT INTO appointment_changes (
-        tenant_id, appointment_id, actor_user_id, action, reason,
+        tenant_id, appointment_id, actor_user_id, actor_channel, actor_customer_key, action, reason,
         previous_status, new_status, previous_start_at, previous_end_at,
         new_start_at, new_end_at, previous_professional_id, new_professional_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
-        tenantId, appointmentId, actorUserId, action, reason,
+        tenantId, appointmentId, typeof actor === "string" ? actor : null,
+        typeof actor === "string" ? null : actor.channel,
+        typeof actor === "string" ? null : actor.customerKey, action, reason,
         before.status, after.status, before.startAt, before.endAt,
         after.startAt, after.endAt, before.professionalId, after.professionalId
       ]

@@ -146,3 +146,57 @@ proveedor y habilitación de canal antes de uso comercial.
 Las pruebas inyectan `createApp({onboardingProvider: mock})`, con un proveedor
 determinístico que devuelve `{assistantMessage,draft}`. No usan APIs ni
 credenciales reales.
+
+## Herramientas internas del recepcionista
+
+El adaptador `ReceptionistBookingService` sólo recibe una identidad verificada
+por el adaptador de canal confiable: `tenantId,channel,customerKey,phone`.
+No tiene acceso a credenciales administrativas ni se expone directamente por
+HTTP. No debe aceptar la identidad desde mensajes de texto o parámetros del
+modelo. Los canales futuros requieren su propia autenticación; esto no
+habilita WhatsApp ni envía mensajes.
+
+- `getBusiness(ctx)`, `listServices(ctx)`, `getAvailability(ctx,{serviceId,date,professionalId?})`
+  ofrecen información de un negocio publicado y disponibilidad real;
+  precio opcional es informativo, si fue configurado.
+- `listMyAppointments(ctx)` devuelve hasta 100 turnos propios (más recientes
+  por inicio primero), sin teléfono ni notas de clientes. Se identifica la
+  propiedad exclusivamente por tenant + canal + identidad vinculada al crear,
+  nunca por coincidencia de teléfono; turnos legados no se adoptan.
+- `execute(ctx,action,operationId)` requiere UUID estable por operación
+  confirmada. Acciones `{kind:"book",serviceId,professionalId?,startAt,customerName}`,
+  `{kind:"cancel",appointmentId}`, `{kind:"reschedule",appointmentId,startAt,professionalId?}`.
+  Se reutilizan las reglas del motor de turnos. Reprogramar sin profesional
+  conserva el anterior. Nuevas reservas/reprogramaciones requieren negocio
+  publicado; las cancelaciones de turnos propios siguen admitidas si el
+  negocio se despublicó y la reserva admite cambios. La política textual
+  de cancelación y el precio aún no se aplican como reglas de cobro/gestión.
+- La operación, vínculo de identidad y ledger se guardan de forma atómica.
+  Repetir UUID y payload equivalente dentro del mismo tenant/canal/cliente
+  devuelve el resultado original sin duplicar; reutilizarlo con otros datos
+  devuelve 409. Turnos propios no disponibles/ajenos no filtran información.
+  Los cambios de cliente guardan actor canal + clave de cliente, sin fingir
+  un administrador. Las mutaciones manuales conservan su actor UUID.
+- Los errores de dominio están tipados mediante `ReceptionistBookingError`
+  con `status,code,message` seguros; fallas inesperadas devuelven 503 sin
+  detalles sensibles. Las pruebas ejecutan operaciones ficticias únicamente
+  en PostgreSQL aislado, sin proveedor de IA o mensajería.
+
+## Recepcionista conversacional (P4, simulador)
+
+La ruta POST /api/v1/admin/receptionist/simulate está deshabilitada por defecto y no existe en producción. Para experimentar localmente con un negocio ficticio publicado y una base aislada, aplicar las migraciones de pruebas y activar explícitamente `RECEPTIONIST_SIMULATION_ENABLED=true`. Requiere JWT administrativo; el tenant se deriva del usuario autenticado. El remitente sintético y su teléfono de prueba se fijan en la conversación; no se envía ningún mensaje real.
+
+```json
+{
+  "customerRef": "cliente-prueba",
+  "phone": "+5491100000000",
+  "messageId": "99fce492-9d08-41cc-bbfa-fafe5f706da7",
+  "input": { "kind": "text", "text": "¿Tenés turno para corte mañana?" }
+}
+```
+
+Para simular entrada de voz usar `{"kind":"audio_transcript","text":"confirmo","confidence":0.95}`; el audio real y la transcripción/síntesis del canal se integrarán en P5. La respuesta contiene texto y audioText idénticos. La conversación crea una propuesta concreta, pero ninguna operación se ejecuta hasta un nuevo evento que confirme inequívocamente. Confirmaciones ambiguas u audio con confianza insuficiente no modifican la agenda. Los límites y horarios se validan en el Booking Engine; los turnos propios se autorizan por identidad de canal, nunca por coincidencia del teléfono. Los eventos reintentados con el mismo ID no duplican cambios.
+
+La interpretación real se habilita mediante variables de servidor `RECEPTIONIST_AI_PROVIDER=openai-compatible`, `RECEPTIONIST_AI_BASE_URL` (HTTPS), `RECEPTIONIST_AI_MODEL` y `RECEPTIONIST_AI_API_KEY`. Sin proveedor habilitado devuelve 503; no hay llamadas a proveedores por defecto. Las pruebas inyectan un intérprete determinístico sin gastar créditos. No confundir estas pruebas con una conversación de WhatsApp real.
+
+Prueba integrada `src/modules/receptionist/receptionist.combined.integration.test.ts`: HTTP real con motor y PostgreSQL aislados, cliente simulado, confirmación de texto/audio, repetición de evento, disputa del mismo horario, aislamiento, reprogramación y cancelación. Ejecutar con el flujo estándar de CI y una DB local de prueba migrada. No ejecutar contra datos productivos.

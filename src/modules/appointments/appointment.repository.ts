@@ -26,13 +26,18 @@ export interface AppointmentCreationContext {
 }
 
 export class AppointmentRepository {
-  constructor(private readonly dataSource: DataSource = AppDataSource) {}
+  constructor(
+    private readonly dataSource: DataSource = AppDataSource,
+    // Permite que un adaptador de canal vincule identidad e idempotencia
+    // dentro de la misma transacción que la reserva.
+    private readonly manager: EntityManager = dataSource.manager
+  ) {}
 
   async getCreationContext(tenantId: string, serviceId: string, startAt: Date): Promise<AppointmentCreationContext | null> {
-    const tenantRepository = this.dataSource.getRepository(Tenant);
-    const serviceRepository = this.dataSource.getRepository(Service);
-    const businessHourRepository = this.dataSource.getRepository(BusinessHour);
-    const blockedTimeRepository = this.dataSource.getRepository(BlockedTime);
+    const tenantRepository = this.manager.getRepository(Tenant);
+    const serviceRepository = this.manager.getRepository(Service);
+    const businessHourRepository = this.manager.getRepository(BusinessHour);
+    const blockedTimeRepository = this.manager.getRepository(BlockedTime);
 
     const tenant = await tenantRepository.findOne({ where: { id: tenantId } });
     if (!tenant) return null;
@@ -55,9 +60,9 @@ export class AppointmentRepository {
       .andWhere("blocked.ends_at > :startAt", { startAt })
       .getExists();
 
-    const dailyAppointments = await this.countAppointmentsForLocalDate(this.dataSource.manager, tenantId, startAt, tenant.timezone);
+    const dailyAppointments = await this.countAppointmentsForLocalDate(this.manager, tenantId, startAt, tenant.timezone);
 
-    const assignments = await this.dataSource
+    const assignments = await this.manager
       .getRepository(ProfessionalService)
       .createQueryBuilder("assignment")
       .innerJoinAndSelect(Employee, "professional", "professional.id = assignment.professional_id")
@@ -97,7 +102,7 @@ export class AppointmentRepository {
     serviceId: string; professionalId: string; startAt: Date; endAt: Date; timezone: string;
     maxDailyAppointments: number;
   }): Promise<Appointment> {
-    return this.dataSource.transaction(async (manager) => {
+    return this.manager.transaction(async (manager) => {
       const repository = manager.getRepository(Appointment);
 
       // Serialize bookings and blocked-time creation for the same tenant.
@@ -160,7 +165,7 @@ export class AppointmentRepository {
   }
 
   async professionalHasConflict(professionalId: string, startAt: Date, endAt: Date): Promise<boolean> {
-    return this.dataSource.getRepository(Appointment)
+    return this.manager.getRepository(Appointment)
       .createQueryBuilder("appointment")
       .where("appointment.professional_id = :professionalId", { professionalId })
       .andWhere("appointment.status IN ('PENDING', 'CONFIRMED')")
