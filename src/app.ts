@@ -17,8 +17,9 @@ import { OnboardingModelProvider } from "./modules/onboarding/onboarding.provide
 import { createReceptionistRouter } from "./modules/receptionist/receptionist.conversation.routes.js";
 import { ReceptionistBookingService } from "./modules/receptionist/receptionist.booking.service.js";
 import type { ReceptionistDependencies } from "./modules/receptionist/receptionist.conversation.service.js";
+import { createWhatsAppWebhookRouter } from "./modules/whatsapp/whatsapp.routes.js";
 
-export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies } = {}) => {
+export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies; whatsapp?: Parameters<typeof createWhatsAppWebhookRouter>[0] } = {}) => {
   const app = express();
 
   // Detras de un proxy inverso sin esto, req.ip devuelve la IP del proxy y el
@@ -29,6 +30,11 @@ export const createApp = (options: { onboardingProvider?: OnboardingModelProvide
   app.set("trust proxy", env.trustProxyHops);
 
   app.use(helmet());
+  // P5: la firma Meta se valida sobre bytes originales; montar ANTES de JSON.
+  // El webhook sigue deshabilitado en producción, incluso con opción inyectada.
+  if (env.nodeEnv !== "production" && options.whatsapp) {
+    app.use("/api/v1/webhooks/whatsapp", createWhatsAppWebhookRouter(options.whatsapp));
+  }
   app.use(express.json({ limit: "100kb" }));
 
   app.get("/health", (_req, res) => {
