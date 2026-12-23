@@ -11,6 +11,7 @@ export interface CreateTenantInput {
 }
 
 export interface UpdateTenantInput {
+  appointmentIntervalMinutes?: number;
   name?: string;
   slug?: string;
   timezone?: string;

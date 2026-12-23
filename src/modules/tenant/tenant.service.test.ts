@@ -107,13 +107,17 @@ describe("TenantService", () => {
 
     const result = await service.update("tenant-1", {
       maxDailyAppointments: 15,
-      minimumBookingNoticeHours: 4
+      minimumBookingNoticeHours: 4,
+      appointmentIntervalMinutes: 30
     });
 
     expect(repository.findById).toHaveBeenCalledWith("tenant-1");
     expect(tenant.maxDailyAppointments).toBe(15);
     expect(tenant.minimumBookingNoticeHours).toBe(4);
-    expect(repository.update).toHaveBeenCalledWith(tenant);
+    expect(tenant.appointmentIntervalMinutes).toBe(30);
+    expect(repository.update).toHaveBeenCalledWith(tenant, {
+      maxDailyAppointments: 15, minimumBookingNoticeHours: 4, appointmentIntervalMinutes: 30
+    });
     expect(result).toBe(tenant);
   });
 
@@ -193,6 +197,8 @@ describe("TenantService", () => {
     });
 
     expect(repository.findBySlug).not.toHaveBeenCalled();
-    expect(repository.update).toHaveBeenCalledWith(tenant);
+    expect(repository.update).toHaveBeenCalledWith(tenant, {
+      slug: "peluqueria-luis", maxDailyAppointments: 12
+    });
   });
 });

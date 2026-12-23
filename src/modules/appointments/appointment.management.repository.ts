@@ -111,8 +111,8 @@ export class AppointmentManagementRepository {
         }
 
         const hours = await manager.getRepository(BusinessHour).findBy({ tenantId });
-        if (!isWithinBusinessHours(startAt, endAt, hours, tenant.timezone)) {
-          throw new ManagedAppointmentUnavailableError("El horario está fuera del horario de atención.");
+        if (!isWithinBusinessHours(startAt, endAt, hours, tenant.timezone, tenant.appointmentIntervalMinutes)) {
+          throw new ManagedAppointmentUnavailableError("El horario no coincide con las franjas de atención y el intervalo de turnos.");
         }
 
         const blocked = await manager.getRepository(BlockedTime)

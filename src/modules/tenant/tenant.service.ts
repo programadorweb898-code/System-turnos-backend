@@ -86,12 +86,15 @@ export class TenantService {
       ...(input.maxDailyAppointments !== undefined
         ? { maxDailyAppointments: input.maxDailyAppointments }
         : {}),
+      ...(input.appointmentIntervalMinutes !== undefined
+        ? { appointmentIntervalMinutes: input.appointmentIntervalMinutes }
+        : {}),
       ...(input.minimumBookingNoticeHours !== undefined
         ? { minimumBookingNoticeHours: input.minimumBookingNoticeHours }
         : {})
     });
 
-    return this.tenantRepository.update(tenant);
+    return this.tenantRepository.update(tenant, input);
   }
 
   async publish(id: string): Promise<Tenant> {

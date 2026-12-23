@@ -6,7 +6,7 @@ import { Employee } from "../../database/entities/employee.entity.js";
 import { BusinessHour } from "../../database/entities/business-hour.entity.js";
 import { ProfessionalService } from "../../database/entities/professional-service.entity.js";
 import { isValidTimezone, SLUG_PATTERN } from "./tenant.validation.js";
-import { TenantPublicationRequirements, TenantStatus } from "./tenant.types.js";
+import { TenantPublicationRequirements, TenantStatus, UpdateTenantInput } from "./tenant.types.js";
 
 export class TenantRepository {
   private readonly manager: EntityManager;
@@ -48,8 +48,25 @@ export class TenantRepository {
     return this.repository.save(tenant);
   }
 
-  async update(tenant: Tenant): Promise<Tenant> {
-    return this.repository.save(tenant);
+  async update(tenant: Tenant, input: UpdateTenantInput): Promise<Tenant> {
+    return this.manager.transaction(async (manager) => {
+      // Serializar cambios de grilla con creación y reprogramación de turnos.
+      // Actualizar sólo los campos solicitados evita pisar cambios paralelos.
+      await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        "booking-and-blocked-time:" + tenant.id
+      ]);
+      const repository = manager.getRepository(Tenant);
+      const patch = {
+        ...(input.name !== undefined ? { name: tenant.name } : {}),
+        ...(input.slug !== undefined ? { slug: tenant.slug } : {}),
+        ...(input.timezone !== undefined ? { timezone: tenant.timezone } : {}),
+        ...(input.maxDailyAppointments !== undefined ? { maxDailyAppointments: tenant.maxDailyAppointments } : {}),
+        ...(input.minimumBookingNoticeHours !== undefined ? { minimumBookingNoticeHours: tenant.minimumBookingNoticeHours } : {}),
+        ...(input.appointmentIntervalMinutes !== undefined ? { appointmentIntervalMinutes: tenant.appointmentIntervalMinutes } : {})
+      };
+      await repository.update(tenant.id, patch);
+      return repository.findOneByOrFail({ id: tenant.id });
+    });
   }
 
   async updateStatus(id: string, status: TenantStatus): Promise<void> {

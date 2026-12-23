@@ -1,5 +1,6 @@
 import { AppDataSource } from "../../database/data-source.js";
-import { AppointmentRepository } from "./appointment.repository.js";
+import { TenantService } from "../tenant/tenant.service.js";
+import { AppointmentRepository, AppointmentScheduleChangedError } from "./appointment.repository.js";
 import { ConfigurationRepository } from "../configuration/configuration.repository.js";
 import { ConfigurationService } from "../configuration/configuration.service.js";
 
@@ -28,6 +29,10 @@ describe("AppointmentRepository.create", () => {
       [professionalId]
     );
     await AppDataSource.query(
+      "DELETE FROM business_hours WHERE tenant_id = $1",
+      [tenantId]
+    );
+    await AppDataSource.query(
       "DELETE FROM tenants WHERE id = $1",
       [tenantId]
     );
@@ -47,6 +52,12 @@ describe("AppointmentRepository.create", () => {
        VALUES ($1, $2, 'Race test professional', 'active')`,
       [professionalId, tenantId]
     );
+    for (let day = 0; day < 7; day++) {
+      await AppDataSource.query(
+        "INSERT INTO business_hours (tenant_id, day_of_week, start_time, end_time) VALUES ($1, $2, '09:00', '17:00')",
+        [tenantId, day]
+      );
+    }
   });
 
   afterAll(async () => {
@@ -65,6 +76,10 @@ describe("AppointmentRepository.create", () => {
     await AppDataSource.query(
       "DELETE FROM employees WHERE id = $1",
       [professionalId]
+    );
+    await AppDataSource.query(
+      "DELETE FROM business_hours WHERE tenant_id = $1",
+      [tenantId]
     );
     await AppDataSource.query(
       "DELETE FROM tenants WHERE id = $1",
@@ -117,6 +132,31 @@ describe("AppointmentRepository.create", () => {
     );
 
     expect(Number(count)).toBe(1);
+  });
+
+  it("revalida el intervalo después de un cambio de configuración y conserva reservas existentes", async () => {
+    const repository = new AppointmentRepository(AppDataSource);
+    const first = new Date("2099-10-06T12:15:00.000Z");
+    const oldOffer = new Date("2099-10-07T12:15:00.000Z");
+    const input = {
+      tenantId, serviceId, professionalId, customerName: "Cliente", customerPhone: "123",
+      customerNotes: null, timezone: "UTC", maxDailyAppointments: 1
+    };
+    const existing = await repository.create({
+      ...input, startAt: first, endAt: new Date(first.getTime() + 30 * 60_000)
+    });
+    try {
+      const tenant = await new TenantService().update(tenantId, { appointmentIntervalMinutes: 30 });
+      expect(tenant.appointmentIntervalMinutes).toBe(30);
+      expect(tenant.maxDailyAppointments).toBe(1);
+      await expect(repository.create({
+        ...input, startAt: oldOffer, endAt: new Date(oldOffer.getTime() + 30 * 60_000)
+      })).rejects.toBeInstanceOf(AppointmentScheduleChangedError);
+      const [{ start_at }] = await AppDataSource.query("SELECT start_at FROM appointments WHERE id = $1", [existing.id]);
+      expect(start_at).toEqual(first);
+    } finally {
+      await AppDataSource.query("UPDATE tenants SET appointment_interval_minutes = 15 WHERE id = $1", [tenantId]);
+    }
   });
 
   it("rejects an appointment when the professional is blocked", async () => {

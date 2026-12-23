@@ -103,6 +103,20 @@ describe("AppointmentService.create", () => {
     expect(result.id).toBe("00000000-0000-4000-8000-000000000004");
   });
 
+  it("rechaza inicios fuera del intervalo aun dentro del horario", async () => {
+    const repository = createRepositoryMock();
+    const context = createContext();
+    repository.getCreationContext.mockResolvedValue({
+      ...context, tenant: { ...context.tenant, appointmentIntervalMinutes: 30 }
+    } as never);
+    const service = new AppointmentService(repository as unknown as AppointmentRepository);
+    for (const timestamp of ["2099-10-01T12:15:00Z", "2099-10-01T12:30:01Z"]) {
+      await expect(service.create(createInput({ startAt: new Date(timestamp) })))
+        .rejects.toBeInstanceOf(AppointmentUnavailableError);
+    }
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
   it("rejects a slot outside business hours", async () => {
     const repository = createRepositoryMock();
     repository.getCreationContext.mockResolvedValue(createContext() as never);

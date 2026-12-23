@@ -142,6 +142,22 @@ describe("AppointmentManagementRepository", () => {
     await createAppointment(at(4, 10));
   });
 
+  it("rechaza reprogramar fuera de la grilla nueva sin perder el turno anterior", async () => {
+    const original = new Date("2099-10-07T10:15:00.000Z");
+    const appointment = await createAppointment(original);
+    try {
+      await dataSource.query("UPDATE tenants SET appointment_interval_minutes = 30 WHERE id = $1", [tenantId]);
+      // Reintentar exactamente el turno histórico sigue siendo idempotente.
+      expect((await repository.reschedule(tenantId, appointment.id, actorId, original)).startAt).toEqual(original);
+      await expect(repository.reschedule(tenantId, appointment.id, actorId,
+        new Date("2099-10-07T12:15:00.000Z"))).rejects.toBeInstanceOf(ManagedAppointmentUnavailableError);
+      expect((await appointmentRepo().findOneByOrFail({ id: appointment.id })).startAt).toEqual(original);
+      expect((await repository.reschedule(tenantId, appointment.id, actorId, at(7, 12))).startAt).toEqual(at(7, 12));
+    } finally {
+      await dataSource.query("UPDATE tenants SET appointment_interval_minutes = 15 WHERE id = $1", [tenantId]);
+    }
+  });
+
   it("preserves the original slot when the new slot is occupied or blocked", async () => {
     const appointment = await createAppointment(at(5, 10));
     await createAppointment(at(5, 12));

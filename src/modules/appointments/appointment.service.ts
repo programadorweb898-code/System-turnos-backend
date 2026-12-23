@@ -2,6 +2,7 @@ import { Employee } from "../../database/entities/employee.entity.js";
 import { Appointment } from "../../database/entities/appointment.entity.js";
 import {
   AppointmentDailyLimitError,
+  AppointmentScheduleChangedError,
   AppointmentProfessionalBlockedError,
   AppointmentTenantBlockedError,
   AppointmentRepository
@@ -32,8 +33,8 @@ export class AppointmentService {
 
     if (context.blocked) throw new AppointmentConflictError("El horario seleccionado está bloqueado.");
 
-    if (!isWithinBusinessHours(startAt, endAt, context.businessHours, context.tenant.timezone)) {
-      throw new AppointmentUnavailableError("El horario seleccionado está fuera del horario de atención.");
+    if (!isWithinBusinessHours(startAt, endAt, context.businessHours, context.tenant.timezone, context.tenant.appointmentIntervalMinutes)) {
+      throw new AppointmentUnavailableError("El horario no coincide con las franjas de atención y el intervalo de turnos.");
     }
 
     const minimumNoticeMs = context.tenant.minimumBookingNoticeHours * 60 * 60_000;
@@ -95,6 +96,9 @@ export class AppointmentService {
     } catch (error) {
       if (this.isExclusionConstraintError(error)) {
         throw new AppointmentConflictError("El horario seleccionado ya no está disponible.");
+      }
+      if (error instanceof AppointmentScheduleChangedError) {
+        throw new AppointmentUnavailableError("El horario ya no coincide con las reglas actuales del negocio.");
       }
       if (error instanceof AppointmentDailyLimitError) {
         throw new AppointmentUnavailableError("El negocio alcanzó el límite diario de turnos.");

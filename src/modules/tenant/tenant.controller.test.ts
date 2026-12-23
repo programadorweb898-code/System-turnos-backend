@@ -23,7 +23,8 @@ describe("TenantController", () => {
       timezone: "America/Argentina/Buenos_Aires",
       status: "draft",
       maxDailyAppointments: 10,
-      minimumBookingNoticeHours: 2
+      minimumBookingNoticeHours: 2,
+      appointmentIntervalMinutes: 15
     } as Tenant;
 
     const tenantService = {
@@ -53,7 +54,8 @@ describe("TenantController", () => {
       timezone: "America/Argentina/Buenos_Aires",
       status: "draft",
       maxDailyAppointments: 10,
-      minimumBookingNoticeHours: 2
+      minimumBookingNoticeHours: 2,
+      appointmentIntervalMinutes: 15
     });
   });
 
@@ -79,7 +81,8 @@ describe("TenantController", () => {
       timezone: "America/Argentina/Buenos_Aires",
       status: "draft",
       maxDailyAppointments: 15,
-      minimumBookingNoticeHours: 2
+      minimumBookingNoticeHours: 2,
+      appointmentIntervalMinutes: 15
     } as Tenant;
 
     function createUpdateRequestMock(body: unknown) {
@@ -98,13 +101,15 @@ describe("TenantController", () => {
       );
       const response = createResponseMock();
 
+      updatedTenant.appointmentIntervalMinutes = 30;
       await controller.update(
-        createUpdateRequestMock({ maxDailyAppointments: 15 }),
+        createUpdateRequestMock({ maxDailyAppointments: 15, appointmentIntervalMinutes: 30 }),
         response as never
       );
 
       expect(tenantService.update).toHaveBeenCalledWith("tenant-1", {
-        maxDailyAppointments: 15
+        maxDailyAppointments: 15,
+        appointmentIntervalMinutes: 30
       });
       expect(response.status).toHaveBeenCalledWith(200);
       expect(response.json).toHaveBeenCalledWith({
@@ -114,7 +119,8 @@ describe("TenantController", () => {
         timezone: "America/Argentina/Buenos_Aires",
         status: "draft",
         maxDailyAppointments: 15,
-        minimumBookingNoticeHours: 2
+        minimumBookingNoticeHours: 2,
+        appointmentIntervalMinutes: 30
       });
     });
 
@@ -133,6 +139,11 @@ describe("TenantController", () => {
 
     it.each([
       ["cuerpo vacío", {}],
+      ["intervalo cero", { appointmentIntervalMinutes: 0 }],
+      ["intervalo negativo", { appointmentIntervalMinutes: -1 }],
+      ["intervalo decimal", { appointmentIntervalMinutes: 1.5 }],
+      ["intervalo mayor al día", { appointmentIntervalMinutes: 1441 }],
+      ["intervalo texto", { appointmentIntervalMinutes: "30" }],
       ["slug inválido", { slug: "Peluquería Luis" }],
       ["zona horaria inválida", { timezone: "Argentina/Buenos Aires" }],
       ["límite diario negativo", { maxDailyAppointments: -1 }],
