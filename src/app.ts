@@ -14,7 +14,10 @@ import { createAppointmentManagementRouter } from "./modules/appointments/appoin
 import { createOnboardingRouter } from "./modules/onboarding/onboarding.routes.js";
 import { OnboardingModelProvider } from "./modules/onboarding/onboarding.provider.js";
 
-export const createApp = (options: { onboardingProvider?: OnboardingModelProvider } = {}) => {
+import { createReceptionistRouter } from "./modules/receptionist/receptionist.conversation.routes.js";
+import type { ReceptionistDependencies } from "./modules/receptionist/receptionist.conversation.service.js";
+
+export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies } = {}) => {
   const app = express();
 
   // Detras de un proxy inverso sin esto, req.ip devuelve la IP del proxy y el
@@ -58,6 +61,11 @@ export const createApp = (options: { onboardingProvider?: OnboardingModelProvide
   app.use("/api/v1/admin", createUserRouter());
   app.use("/api/v1/admin", createAppointmentManagementRouter());
   app.use("/api/v1/admin/onboarding", createOnboardingRouter(options.onboardingProvider));
+  // Inyección explícita para QA. No montar en producción. El ensamblaje
+  // de dominio real exige RECEPTIONIST_SIMULATION_ENABLED=true.
+  if (options.receptionist && env.nodeEnv !== "production") {
+    app.use("/api/v1/admin/receptionist", createReceptionistRouter(options.receptionist));
+  }
   app.use("/api/v1/admin/configuration", createConfigurationRouter());
   app.use("/api/v1/admin/website-integrations", createWebsiteIntegrationRouter());
   app.use("/api/v1/public", createPublicRouter());
