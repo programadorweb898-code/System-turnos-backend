@@ -56,6 +56,12 @@ describe("Configurador de agenda HTTP / PostgreSQL", () => {
     });
     return { status: res.status, body: await res.json() };
   }
+  async function getDraft(auth?: string, query = "") {
+    const res = await fetch(base + "/api/v1/admin/onboarding/draft" + query, {
+      headers: auth ? { authorization: "Bearer " + auth } : {}
+    });
+    return { status: res.status, body: await res.json(), cache: res.headers.get("cache-control") };
+  }
   async function count(table: "services" | "employees" | "business_hours" | "professional_services" | "blocked_times", tenantId: string) {
     const [{ n }] = await AppDataSource.query("SELECT COUNT(*)::int AS n FROM " + table + " WHERE tenant_id=$1", [tenantId]);
     return n as number;
@@ -92,6 +98,44 @@ describe("Configurador de agenda HTTP / PostgreSQL", () => {
       await AppDataSource.destroy();
     }
   });
+
+  it("recupera solamente el borrador propio sin modelo, sin avanzar versión ni escribir agenda", async () => {
+    const a = await createOwner();
+    const b = await createOwner();
+    const sameTenant = await createOwner(a.tenantId);
+    const unauthenticated = await getDraft();
+    expect(unauthenticated.status).toBe(401);
+    expect(await getDraft(a.token)).toEqual({ status:200,body:{conversation:null},cache:"no-store" });
+
+    propose({name:"Negocio incompleto"});
+    const preview = await post("chat", a.token, {message:"Primera propuesta"});
+    expect(preview.status).toBe(200);
+    const calls = generate.mock.calls.length;
+    const one = await getDraft(a.token);
+    const twice = await getDraft(a.token);
+    expect(one).toEqual(twice);
+    expect(one).toMatchObject({
+      status:200, cache:"no-store", body:{conversation:{
+        conversationId:preview.body.conversationId,
+        draftVersion:1,
+        draft:preview.body.draft,
+        missingFields:preview.body.missingFields,
+        validationErrors:preview.body.validationErrors,
+        history:[{role:"user",content:"Primera propuesta"},{role:"assistant",content:preview.body.assistantMessage}],
+        applied:false, stale:false
+      }}
+    });
+    expect(Object.keys(one.body.conversation).sort()).toEqual([
+      "conversationId","draftVersion","draft","missingFields","validationErrors","history","applied","stale"
+    ].sort());
+    expect(generate.mock.calls).toHaveLength(calls);
+    expect(await count("services", a.tenantId)).toBe(0);
+    for (const other of [b, sameTenant]) {
+      expect((await getDraft(other.token, "?conversationId=" + preview.body.conversationId)).body).toEqual({conversation:null});
+    }
+    await AppDataSource.query("UPDATE users SET status='DISABLED' WHERE id=$1", [a.id]);
+    expect((await getDraft(a.token)).status).toBe(403);
+  }, 15000);
 
   it("requiere autenticación, preserva borrador, valida, aísla usuarios y aplica versión aprobada", async () => {
     const a = await createOwner();
@@ -134,6 +178,16 @@ describe("Configurador de agenda HTTP / PostgreSQL", () => {
     const tenant = await AppDataSource.getRepository(Tenant).findOneByOrFail({ id:a.tenantId });
     expect(tenant).toMatchObject({ status:"draft", appointmentIntervalMinutes:15, maxDailyAppointments:12, onboardingProfile:{rubro:"Barbería"} });
     expect(await count("services", b.tenantId)).toBe(0);
+    const calls = generate.mock.calls.length;
+    const restored = await getDraft(a.token);
+    expect(restored.status).toBe(200);
+    expect(restored.body.conversation).toMatchObject({
+      applied:true,stale:false,draftVersion:3,conversationId:third.body.conversationId,
+      activationRequirements:approved.body.activationRequirements
+    });
+    expect(restored.body.conversation).not.toHaveProperty("applied_key");
+    expect(restored.body.conversation).not.toHaveProperty("tenantId");
+    expect(generate.mock.calls).toHaveLength(calls);
     expect((await post("chat", a.token, { message: "Modificar", conversationId: third.body.conversationId })).status).toBe(409);
   }, 20000);
 
@@ -183,6 +237,10 @@ describe("Configurador de agenda HTTP / PostgreSQL", () => {
     const pb = await post("chat", b.token, { message:"Configurar B" });
     await AppDataSource.query("INSERT INTO services(tenant_id,name,duration) VALUES($1,'Manual',45)", [a.tenantId]);
     await AppDataSource.query("UPDATE tenants SET max_daily_appointments=5 WHERE id=$1", [b.tenantId]);
+    const calls = generate.mock.calls.length;
+    expect((await getDraft(a.token)).body.conversation).toMatchObject({applied:false,stale:true});
+    expect((await getDraft(b.token)).body.conversation).toMatchObject({applied:false,stale:true});
+    expect(generate.mock.calls).toHaveLength(calls);
     expect((await post("confirm", a.token, confirmBody(pa.body))).status).toBe(409);
     expect((await post("confirm", b.token, confirmBody(pb.body))).status).toBe(409);
     expect(await count("services", a.tenantId)).toBe(1);

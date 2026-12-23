@@ -93,6 +93,14 @@ Disponible sólo para administradores autenticados de un negocio en estado
 `draft`, sin recursos de agenda ni integraciones previos. Se crea un borrador
 independiente por usuario y tenant. No se modifica la agenda durante el chat.
 
+- `GET /api/v1/admin/onboarding/draft`: retoma el borrador del administrador
+  autenticado sin llamada a la IA ni cambios en la agenda o versión. Devuelve
+  `{conversation:null}` si no existe, o
+  `{conversation:{conversationId,draftVersion,draft,missingFields,validationErrors,history,applied,stale,activationRequirements?}}`.
+  El historial contiene hasta 12 mensajes `{role,content}`. `stale` indica que
+  cambios manuales posteriores impiden confirmar la propuesta. Una conversación
+  aplicada permanece visible con `applied:true,stale:false` y los requisitos
+  de activación. No se exponen claves de idempotencia ni IDs de usuario/tenant.
 - `POST /api/v1/admin/onboarding/chat`: enviar
   `{"message":"Trabajo de lunes a sábado ...","conversationId":"<uuid opcional>"}`.
   Devuelve `assistantMessage, conversationId, draftVersion, draft, missingFields,
