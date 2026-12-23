@@ -146,3 +146,38 @@ proveedor y habilitación de canal antes de uso comercial.
 Las pruebas inyectan `createApp({onboardingProvider: mock})`, con un proveedor
 determinístico que devuelve `{assistantMessage,draft}`. No usan APIs ni
 credenciales reales.
+
+## Herramientas internas del recepcionista
+
+El adaptador `ReceptionistBookingService` sólo recibe una identidad verificada
+por el adaptador de canal confiable: `tenantId,channel,customerKey,phone`.
+No tiene acceso a credenciales administrativas ni se expone directamente por
+HTTP. No debe aceptar la identidad desde mensajes de texto o parámetros del
+modelo. Los canales futuros requieren su propia autenticación; esto no
+habilita WhatsApp ni envía mensajes.
+
+- `getBusiness(ctx)`, `listServices(ctx)`, `getAvailability(ctx,{serviceId,date,professionalId?})`
+  ofrecen información de un negocio publicado y disponibilidad real;
+  precio opcional es informativo, si fue configurado.
+- `listMyAppointments(ctx)` devuelve hasta 100 turnos propios (más recientes
+  por inicio primero), sin teléfono ni notas de clientes. Se identifica la
+  propiedad exclusivamente por tenant + canal + identidad vinculada al crear,
+  nunca por coincidencia de teléfono; turnos legados no se adoptan.
+- `execute(ctx,action,operationId)` requiere UUID estable por operación
+  confirmada. Acciones `{kind:"book",serviceId,professionalId?,startAt,customerName}`,
+  `{kind:"cancel",appointmentId}`, `{kind:"reschedule",appointmentId,startAt,professionalId?}`.
+  Se reutilizan las reglas del motor de turnos. Reprogramar sin profesional
+  conserva el anterior. Nuevas reservas/reprogramaciones requieren negocio
+  publicado; las cancelaciones de turnos propios siguen admitidas si el
+  negocio se despublicó y la reserva admite cambios. La política textual
+  de cancelación y el precio aún no se aplican como reglas de cobro/gestión.
+- La operación, vínculo de identidad y ledger se guardan de forma atómica.
+  Repetir UUID y payload equivalente dentro del mismo tenant/canal/cliente
+  devuelve el resultado original sin duplicar; reutilizarlo con otros datos
+  devuelve 409. Turnos propios no disponibles/ajenos no filtran información.
+  Los cambios de cliente guardan actor canal + clave de cliente, sin fingir
+  un administrador. Las mutaciones manuales conservan su actor UUID.
+- Los errores de dominio están tipados mediante `ReceptionistBookingError`
+  con `status,code,message` seguros; fallas inesperadas devuelven 503 sin
+  detalles sensibles. Las pruebas ejecutan operaciones ficticias únicamente
+  en PostgreSQL aislado, sin proveedor de IA o mensajería.
