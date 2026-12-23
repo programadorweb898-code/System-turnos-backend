@@ -82,7 +82,7 @@ describe("UserRepository", () => {
 
     expect(created[0]).toEqual({
       email: "admin@example.com",
-      passwordHash: "plain-text-value",
+      passwordHash: expect.stringMatching(/^\$2[aby]\$/),
       role: "ADMIN",
       status: "ACTIVE",
       tenantId: "tenant-1"
@@ -90,6 +90,16 @@ describe("UserRepository", () => {
     expect(result.passwordHash).not.toBe("plain-text-value");
     await expect(bcrypt.compare("plain-text-value", result.passwordHash)).resolves.toBe(true);
     expect(typeormRepository.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("hashea una contraseña de entrada que tiene forma de hash bcrypt", async () => {
+    const suppliedPassword = await bcrypt.hash("otra-clave-secreta", 4);
+    const result = await createRepository(createRepositoryMock()).create(
+      "admin@example.com", suppliedPassword, "tenant-1"
+    );
+    expect(result.passwordHash).not.toBe(suppliedPassword);
+    await expect(bcrypt.compare(suppliedPassword, result.passwordHash)).resolves.toBe(true);
+    await expect(bcrypt.compare("otra-clave-secreta", result.passwordHash)).resolves.toBe(false);
   });
 
   it("acepta un rol explicito al crear el usuario", async () => {
