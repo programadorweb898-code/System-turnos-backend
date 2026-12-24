@@ -102,6 +102,43 @@ async function ensureInitialSetup(manager: EntityManager, tenant: Tenant) {
 export class OnboardingService {
   constructor(private readonly provider: OnboardingModelProvider = createOnboardingProvider()) {}
 
+  async getDraft(actor: AuthenticatedUser) {
+    // Mantener una vista coherente del negocio y conversación incluso si otra
+    // solicitud confirma/modifica en paralelo. Esta transacción sólo lee.
+    return AppDataSource.transaction("REPEATABLE READ", async tx => {
+      const tenant = await loadTenant(tx, actor);
+      const current = await findConversation(tx, actor);
+      if (!current) return { conversation: null };
+      const draft = onboardingDraftSchema.parse(current.draft);
+      const applied = current.applied_response !== null;
+      let stale = !applied && tenantSnapshot(tenant) !== current.tenant_snapshot;
+      // Un cambio manual de recursos puede no cambiar el timestamp del
+      // negocio. La propuesta quedaría igualmente bloqueada al confirmar.
+      if (!applied && !stale) {
+        try {
+          await ensureInitialSetup(tx, tenant);
+        } catch (error) {
+          if (!(error instanceof OnboardingError) || error.code !== "ONBOARDING_CONFLICT") throw error;
+          stale = true;
+        }
+      }
+      return {
+        conversation: {
+          conversationId: current.id,
+          draftVersion: current.version,
+          draft,
+          ...inspectDraft(draft),
+          history: current.history.slice(-historyLimit).map(({ role, content }) => ({ role, content })),
+          applied,
+          stale,
+          ...(current.applied_response ? {
+            activationRequirements: current.applied_response.activationRequirements
+          } : {})
+        }
+      };
+    });
+  }
+
   async chat(actor: AuthenticatedUser, raw: unknown) {
     const parsed = chatRequestSchema.safeParse(raw);
     if (!parsed.success) throw invalid();

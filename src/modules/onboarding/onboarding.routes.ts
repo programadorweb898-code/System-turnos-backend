@@ -27,6 +27,12 @@ function handleError(res: Response, error: unknown): void {
 export function createOnboardingRouter(provider?: OnboardingModelProvider): Router {
   const router = Router();
   const service = new OnboardingService(provider);
+  router.get("/draft", requireAuthentication(), async (req: Request, res: Response) => {
+    // La respuesta contiene una conversación privada del administrador.
+    res.set("Cache-Control", "no-store");
+    try { res.status(200).json(await service.getDraft(req.authenticatedUser!)); }
+    catch (error) { handleError(res, error); }
+  });
   router.post("/chat", requireAuthentication(), chatRateLimiter, async (req: Request, res: Response) => {
     try { res.status(200).json(await service.chat(req.authenticatedUser!, req.body)); }
     catch (error) { handleError(res, error); }
