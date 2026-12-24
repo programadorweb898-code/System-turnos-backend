@@ -19,7 +19,10 @@ import { ReceptionistBookingService } from "./modules/receptionist/receptionist.
 import type { ReceptionistDependencies } from "./modules/receptionist/receptionist.conversation.service.js";
 import { createWhatsAppWebhookRouter } from "./modules/whatsapp/whatsapp.routes.js";
 
-export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies; whatsapp?: Parameters<typeof createWhatsAppWebhookRouter>[0] } = {}) => {
+import {createTwilioSandboxRouter} from "./modules/twilio-sandbox/twilio.routes.js";
+import {sandboxPath,type TwilioSandboxConfig} from "./modules/twilio-sandbox/twilio.config.js";
+
+export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies; whatsapp?: Parameters<typeof createWhatsAppWebhookRouter>[0]; twilioSandbox?:TwilioSandboxConfig } = {}) => {
   const app = express();
 
   // Detras de un proxy inverso sin esto, req.ip devuelve la IP del proxy y el
@@ -30,11 +33,22 @@ export const createApp = (options: { onboardingProvider?: OnboardingModelProvide
   app.set("trust proxy", env.trustProxyHops);
 
   app.use(helmet());
+  // Demo: no exponer registro, login, API de reservas, admin ni Meta.
+  const demoOnly=process.env.TWILIO_SANDBOX_DEMO_ONLY==="true";
+  if(demoOnly){
+    if(env.nodeEnv==="production")throw new Error("La demo no se admite en producción.");
+    app.use((req,res,next)=>{
+      if((req.method==="GET"&&["/health","/health/ready"].includes(req.path))||
+         (req.method==="POST"&&req.path===sandboxPath))return next();
+      res.status(404).json({error:{code:"NOT_FOUND",message:"El recurso solicitado no existe."}});
+    });
+  }
   // P5: la firma Meta se valida sobre bytes originales; montar ANTES de JSON.
   // El webhook sigue deshabilitado en producción, incluso con opción inyectada.
-  if (env.nodeEnv !== "production" && options.whatsapp) {
+  if (!demoOnly && env.nodeEnv !== "production" && options.whatsapp) {
     app.use("/api/v1/webhooks/whatsapp", createWhatsAppWebhookRouter(options.whatsapp));
   }
+  if (env.nodeEnv !== "production" && options.twilioSandbox) app.use(sandboxPath,createTwilioSandboxRouter(options.twilioSandbox));
   app.use(express.json({ limit: "100kb" }));
 
   app.get("/health", (_req, res) => {

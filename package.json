@@ -14,7 +14,8 @@
     "migration:run": "npm run typeorm -- migration:run -d dist/database/data-source.js",
     "migration:revert": "npm run typeorm -- migration:revert -d dist/database/data-source.js",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo:prepare": "node --env-file-if-exists=.env dist/bootstrap/demo-prepare.js"
   },
   "engines": {
     "node": ">=22.9.0"

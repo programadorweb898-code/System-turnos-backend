@@ -251,3 +251,82 @@ ciegas. No imprimir payloads, tokens, audio ni errores crudos en los logs.
 Referencias oficiales: [Meta WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview),
 [Meta Webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started),
 [Meta Media](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media).
+
+## Prueba aislada con Twilio WhatsApp Sandbox (opcional)
+
+El adaptador experimental no sustituye Meta ni reutiliza su cola, tokens o
+propiedad de turnos. Está apagado por defecto y no se monta en producción.
+Sólo admite un tenant de prueba publicado y un número personal de prueba que
+haya ingresado al Sandbox. No vincular un negocio real ni utilizar una BD de
+producción. La prueba automatizada no usa cuentas, tokens ni envíos reales.
+
+1. En una base PostgreSQL **de pruebas**, compilar y ejecutar migraciones:
+   `npm run build && npm run migration:run`. Crear/configurar el tenant de
+   prueba con servicios, profesionales y disponibilidad (publicado).
+2. Configurar las variables indicadas en `.env.example` en el servidor de
+   prueba; `TWILIO_SANDBOX_ENABLED=true`, `TWILIO_SANDBOX_TENANT_ID` (UUID),
+   Account SID y Auth Token del Sandbox, número Sandbox y número participante
+   en formato `whatsapp:+<E164>`. El receptor está limitado a ese número.
+   La IA de recepción usa las variables `RECEPTIONIST_AI_*` ya existentes.
+3. En la consola Sandbox, configurar **When a message comes in**, método POST,
+   exactamente `https://<host-de-prueba>/api/v1/webhooks/twilio-sandbox`.
+   Asignar la misma URL literal a `TWILIO_SANDBOX_WEBHOOK_URL`, sin query ni
+   fragmento. No se reconstruye desde Host ni X-Forwarded-*.
+4. El webhook verifica todos los parámetros form y la firma estándar HMAC-SHA1
+   con el Auth Token, AccountSid/To/From y MessageSid. Devuelve TwiML vacío tras
+   persistir el evento. El worker encola la respuesta de recepción y realiza
+   su envío REST al único número autorizado; no reintenta envíos inciertos.
+   El código de confirmación de una propuesta es exclusivo de su mensaje:
+   `confirmo <código>` por texto. No se ejecuta un simple `confirmo` porque
+   Twilio no aporta un timestamp firme del mensaje en este webhook.
+5. Audio entrante (opcional): `TWILIO_SANDBOX_AUDIO_ENABLED=true` y variables
+   STT explícitas. Sólo OGG/Opus autenticado, hasta 5 MiB/120 s, ruta media
+   exacta de la cuenta/mensaje, HTTPS api.twilio.com sin redirecciones.
+   Si Twilio entrega el archivo mediante redirect o el proveedor falla, se
+   pide texto. La transcripción no inventa confianza y nunca confirma una
+   mutación. Respuesta sólo textual; voz de salida pendiente de mecanismo
+   de publicación temporal autenticada/firmada del medio. No se cambia Meta.
+
+`sent` significa aceptación por API, no entrega confirmada al teléfono.
+El límite local de 24 h mide desde recepción del webhook; Twilio hace cumplir
+su propia ventana. No se implementaron plantillas, mensajes iniciados por el
+negocio, callbacks de estado ni recuperación manual de envíos inciertos.
+El historial `twilio_sandbox_inbox` permanece en PostgreSQL; aplicar política
+explícita de retención antes de cualquier uso fuera de pruebas. Costos y
+restricciones reales del Sandbox dependen de Twilio; no se garantiza gratuidad.
+
+Fuentes oficiales: [Sandbox](https://www.twilio.com/docs/whatsapp/sandbox),
+[seguridad de webhooks](https://www.twilio.com/docs/usage/webhooks/webhooks-security),
+[webhook de mensajes](https://www.twilio.com/docs/messaging/guides/webhook-request),
+[WhatsApp API](https://www.twilio.com/docs/whatsapp/api),
+[medios](https://www.twilio.com/docs/whatsapp/tutorial/send-and-receive-media-messages-whatsapp-nodejs).
+
+### Barbería ficticia aislada en Render Free
+
+Usar una BD **nueva** PostgreSQL llamada `turnos_sandbox_demo` (sufijo opcional
+`_alfanumerico`). Nunca reutilizar una base real. El preparador requiere
+`TWILIO_SANDBOX_DEMO_ONLY=true`, `NODE_ENV=development`, `DATABASE_URL`
+dedicada y `WHATSAPP_ENABLED=false`. Sólo expone GET /health, /health/ready
+y POST del webhook firmado; el resto devuelve 404. No crea usuario admin.
+
+Render Web Service Free, rama feature/twilio-sandbox, auto-deploy OFF:
+- Build: `npm ci --include=dev && npm run build`
+- Start: `npm run demo:prepare && npm start`
+- Health: `/health/ready`
+- Node 22+, PORT asignado por Render, JWT_SECRET aleatorio generado en el gestor
+  de secretos (requisito backend, no da acceso al panel en modo demo).
+- `TWILIO_SANDBOX_ENABLED=false` hasta completar configuración autorizada.
+- Para activar Twilio, usar tenant ID `4ae5c126-5734-4a85-9038-6fd891b8976d`,
+  variables Twilio de arriba y URL literal `https://<servicio>.onrender.com/api/v1/webhooks/twilio-sandbox`
+  (origen RENDER_EXTERNAL_URL de Render). Activar IA/STT por variables explícitas;
+  sin proveedor configurado no hay llamadas ni gastos de IA.
+
+El seed rechaza otra BD u otro tenant, corre migraciones y crea una barbería
+ficticia, tres servicios, dos profesionales, horario diario recurrente
+09:00–18:00 ART, turnos cada 15 min y anticipación 0. Idempotente; no borra
+reservas pendientes ni modifica configuración tras reinicio.
+Render Free duerme tras 15 min y PostgreSQL Free expira a los 30 días.
+Despertar primero con /health/ready hasta 200. Twilio/IA tienen sus propios
+costos; no garantiza gratuidad. No usar datos personales ni clientes reales.
+Fuentes: [Render Free](https://render.com/docs/free), [Web Services](https://render.com/docs/web-services),
+[variables](https://render.com/docs/environment-variables).
