@@ -300,3 +300,33 @@ Fuentes oficiales: [Sandbox](https://www.twilio.com/docs/whatsapp/sandbox),
 [webhook de mensajes](https://www.twilio.com/docs/messaging/guides/webhook-request),
 [WhatsApp API](https://www.twilio.com/docs/whatsapp/api),
 [medios](https://www.twilio.com/docs/whatsapp/tutorial/send-and-receive-media-messages-whatsapp-nodejs).
+
+### Barbería ficticia aislada en Render Free
+
+Usar una BD **nueva** PostgreSQL llamada `turnos_sandbox_demo` (sufijo opcional
+`_alfanumerico`). Nunca reutilizar una base real. El preparador requiere
+`TWILIO_SANDBOX_DEMO_ONLY=true`, `NODE_ENV=development`, `DATABASE_URL`
+dedicada y `WHATSAPP_ENABLED=false`. Sólo expone GET /health, /health/ready
+y POST del webhook firmado; el resto devuelve 404. No crea usuario admin.
+
+Render Web Service Free, rama feature/twilio-sandbox, auto-deploy OFF:
+- Build: `npm ci --include=dev && npm run build`
+- Start: `npm run demo:prepare && npm start`
+- Health: `/health/ready`
+- Node 22+, PORT asignado por Render, JWT_SECRET aleatorio generado en el gestor
+  de secretos (requisito backend, no da acceso al panel en modo demo).
+- `TWILIO_SANDBOX_ENABLED=false` hasta completar configuración autorizada.
+- Para activar Twilio, usar tenant ID `4ae5c126-5734-4a85-9038-6fd891b8976d`,
+  variables Twilio de arriba y URL literal `https://<servicio>.onrender.com/api/v1/webhooks/twilio-sandbox`
+  (origen RENDER_EXTERNAL_URL de Render). Activar IA/STT por variables explícitas;
+  sin proveedor configurado no hay llamadas ni gastos de IA.
+
+El seed rechaza otra BD u otro tenant, corre migraciones y crea una barbería
+ficticia, tres servicios, dos profesionales, horario diario recurrente
+09:00–18:00 ART, turnos cada 15 min y anticipación 0. Idempotente; no borra
+reservas pendientes ni modifica configuración tras reinicio.
+Render Free duerme tras 15 min y PostgreSQL Free expira a los 30 días.
+Despertar primero con /health/ready hasta 200. Twilio/IA tienen sus propios
+costos; no garantiza gratuidad. No usar datos personales ni clientes reales.
+Fuentes: [Render Free](https://render.com/docs/free), [Web Services](https://render.com/docs/web-services),
+[variables](https://render.com/docs/environment-variables).

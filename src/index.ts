@@ -5,6 +5,8 @@ import { createConfiguredWhatsAppRuntime, startWhatsAppWorker } from "./config/w
 
 import {createConfiguredTwilioSandbox} from "./modules/twilio-sandbox/twilio.runtime.js";
 
+import {assertDemoEnvironment} from "./bootstrap/demo-sandbox.js";
+
 const requiredEnv = [
   ["DATABASE_URL", env.databaseUrl],
   ["JWT_SECRET", env.jwtSecret]
@@ -18,7 +20,9 @@ for (const [name, value] of requiredEnv) {
 }
 
 try {
-  const whatsapp = createConfiguredWhatsAppRuntime();
+  const demoOnly=process.env.TWILIO_SANDBOX_DEMO_ONLY==="true";
+  if(demoOnly)assertDemoEnvironment();
+  const whatsapp = demoOnly?undefined:createConfiguredWhatsAppRuntime();
   const twilioSandbox=createConfiguredTwilioSandbox();
   const app = createApp({... (whatsapp?{whatsapp:whatsapp.webhook}:{}),...(twilioSandbox?{twilioSandbox:twilioSandbox.config}:{})});
   await AppDataSource.initialize();
