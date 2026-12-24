@@ -19,7 +19,10 @@ import { ReceptionistBookingService } from "./modules/receptionist/receptionist.
 import type { ReceptionistDependencies } from "./modules/receptionist/receptionist.conversation.service.js";
 import { createWhatsAppWebhookRouter } from "./modules/whatsapp/whatsapp.routes.js";
 
-export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies; whatsapp?: Parameters<typeof createWhatsAppWebhookRouter>[0] } = {}) => {
+import {createTwilioSandboxRouter} from "./modules/twilio-sandbox/twilio.routes.js";
+import {sandboxPath,type TwilioSandboxConfig} from "./modules/twilio-sandbox/twilio.config.js";
+
+export const createApp = (options: { onboardingProvider?: OnboardingModelProvider; receptionist?: ReceptionistDependencies; whatsapp?: Parameters<typeof createWhatsAppWebhookRouter>[0]; twilioSandbox?:TwilioSandboxConfig } = {}) => {
   const app = express();
 
   // Detras de un proxy inverso sin esto, req.ip devuelve la IP del proxy y el
@@ -35,6 +38,7 @@ export const createApp = (options: { onboardingProvider?: OnboardingModelProvide
   if (env.nodeEnv !== "production" && options.whatsapp) {
     app.use("/api/v1/webhooks/whatsapp", createWhatsAppWebhookRouter(options.whatsapp));
   }
+  if (env.nodeEnv !== "production" && options.twilioSandbox) app.use(sandboxPath,createTwilioSandboxRouter(options.twilioSandbox));
   app.use(express.json({ limit: "100kb" }));
 
   app.get("/health", (_req, res) => {
